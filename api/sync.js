@@ -21,6 +21,11 @@ export async function POST(request) {
   if (['get', 'put', 'del'].includes(b.op) && !KEY.test(b.k)) return reply(400, { error: 'request' });
   try {
     if (b.op === 'index') { const r = await read(INDEX); return reply(200, { items: r ? JSON.parse(r.text) : {}, etag: r?.etag || '' }); }
+    if (b.op === 'check') { // really saves, reads back and removes a small file
+      const path = 'journal/check.json', mark = String(Date.now()); await save(path, mark, { allowOverwrite: true });
+      const back = await read(path); await del(path); if (back?.text !== mark) throw new Error('The test file did not read back the same.');
+      const r = await read(INDEX); return reply(200, { items: r ? JSON.parse(r.text) : {} });
+    }
     if (b.op === 'get') { const r = await read(file(b.k)); return r ? reply(200, { data: JSON.parse(r.text) }) : reply(404, { error: 'missing' }); }
     if (b.op === 'put') { await save(file(b.k), JSON.stringify(b.data), { allowOverwrite: true }); return reply(200, {}); }
     if (b.op === 'del') { await del(file(b.k)); return reply(200, {}); }
@@ -30,5 +35,5 @@ export async function POST(request) {
       catch (e) { if (e instanceof BlobPreconditionFailedError || (!b.etag && await read(INDEX))) return reply(409, { error: 'changed' }); throw e; }
     }
     return reply(400, { error: 'request' });
-  } catch (e) { console.error(e); return reply(503, { error: 'storage' }); }
+  } catch (e) { console.error(e); return reply(503, { error: /No blob credentials/i.test(e?.message) ? 'nostore' : 'storage' }); }
 }

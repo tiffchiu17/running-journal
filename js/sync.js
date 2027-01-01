@@ -18,12 +18,19 @@ const tell = () => dispatchEvent(new Event('sync'));
 async function call(body, pass = key) {
   let r; try { r = await fetch('/api/sync', { method: 'POST', headers: { 'content-type': 'application/json', 'x-journal-key': encodeURIComponent(pass) }, body: JSON.stringify(body) }); } catch { throw new Error('offline'); }
   if (r.ok) return r.json();
-  const e = new Error(r.status === 404 || r.status === 405 ? 'setup' : 'server'); try { e.message = (await r.json()).error || e.message; } catch { /* not our server code */ } throw e;
+  const e = new Error(r.status === 404 || r.status === 405 ? 'old' : 'server'); try { e.message = (await r.json()).error || e.message; } catch { /* not our server code */ } throw e;
 }
 async function each(list, fn) { const q = [...list]; await Promise.all(Array.from({ length: 4 }, async () => { while (q.length) await fn(q.shift()); })); }
 
 export async function loadSync() { const s = await db.get('kv', 'sync'); key = s?.key || ''; sync.on = !!key; sync.at = s?.at || 0; }
 export async function turnOn(pass) { await call({ op: 'index' }, pass); key = pass; sync.on = true; sync.error = ''; await db.put('kv', { id: 'sync', key, at: 0 }); }
+// Walks through the set-up. Each step is true, false or null (not reached).
+export async function check(pass = key) {
+  const out = { steps: [null, null, null, null, null], error: '', count: null };
+  try { const { items } = await call({ op: 'check' }, pass); out.steps.fill(true); const live = Object.entries(items).filter(([, u]) => u > 0).map(([k]) => k.split('/')[0]); out.count = { runs: live.filter((s) => s === 'runs').length, photos: live.filter((s) => s === 'photos').length }; }
+  catch (e) { out.error = e.message; const at = { old: 0, setup: 1, password: 2, nostore: 3, storage: 4 }[e.message]; if (at != null) { out.steps.fill(true, 0, at); out.steps[at] = false; } }
+  return out;
+}
 export async function turnOff() { key = ''; sync.on = false; sync.at = 0; await db.del('kv', 'sync'); tell(); }
 
 // Returns the keys that changed on this device.

@@ -96,3 +96,5 @@ dialog{color:inherit}.ask{width:min(360px,calc(100% - 40px));border:2.5px solid 
 .noroute{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:26px}.noroute svg{width:100px;height:66px}
 @media(min-width:820px){.past{max-width:640px}}
 .past ol{margin:0;padding-inline-start:22px;display:flex;flex-direction:column;gap:10px}.past .row{margin-top:4px}button:disabled{opacity:.5}
+.addpage{align-self:flex-start}.entry .stitch>h2{margin:-4px 0}input[type=date]{appearance:none;-webkit-appearance:none;text-align:start}
+.ticks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}.ticks li{display:flex;align-items:center;gap:12px;font-weight:600}.ticks i{width:30px;height:30px;flex:none;border:2.5px solid var(--ink);border-radius:50%;padding:3px;background:var(--white)}.ticks .yes i{background:#CDF0B0}.ticks .no i{background:#E58481}.ticks .wait{font-weight:400}.ticks .wait i{border-style:dashed}

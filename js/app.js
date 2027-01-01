@@ -4,7 +4,7 @@ import { km, pace, kmh, clock, splits } from './geo.js';
 import { makeMap, closeMaps, marker, dot, setRoute, setSpeedRoute, speedRange, speedRamp, setHeat, areas, replay, nearestPlace } from './map.js';
 import { run, locate, unlocate, start, pause, resume, finish, discard, restore } from './run.js';
 import { readFile, fromTaps, length, byHand } from './past.js';
-import { sync, loadSync, turnOn, turnOff, syncNow } from './sync.js';
+import { sync, loadSync, check, turnOn, turnOff, syncNow } from './sync.js';
 import { player, loadSongs, toggle, step, pick, seek } from './music.js';
 
 const app = $('#app'); let acts = {}, leave = [], visit = 0;
@@ -18,7 +18,7 @@ const LEGEND = `<div class="legend">${[['butter', 'Once'], ['peach', 'A few'], [
 /* ---------- Journal home ---------- */
 let month = null;
 async function home() {
-  const list = await runs(), now = new Date(); month ||= new Date(now.getFullYear(), now.getMonth(), 1);
+  const list = (await runs()).filter((r) => !r.page), now = new Date(); month ||= new Date(now.getFullYear(), now.getMonth(), 1);
   const mine = list.filter((r) => { const d = new Date(r.startedAt); return d.getMonth() === month.getMonth() && d.getFullYear() === month.getFullYear(); });
   const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate(), ran = new Set(mine.map((r) => new Date(r.startedAt).getDate()));
   const isNow = month.getMonth() === now.getMonth() && month.getFullYear() === now.getFullYear();
@@ -113,18 +113,19 @@ async function go() {
 const PROMPTS = ['When did it get hard, and what helped?', 'What surprised you today?', 'What did you notice along the way?', 'What were you thinking about at the halfway point?', 'What would you tell yourself at the start line?', 'What do you want to remember about this run?', 'How do you feel now, compared with before?', 'What will you do differently next time?'];
 const HURT = ['Not at all', 'A little', 'Some', 'A lot', 'Too much'], BODY = ['Feet', 'Ankles', 'Shins', 'Calves', 'Knees', 'Thighs', 'Hips', 'Back', 'Stitch', 'Lungs'];
 async function write(id) {
-  const r = await db.get('runs', id); if (!r) return missing();
+  const r = id ? await db.get('runs', id) : { ...byHand(db.uid('d'), { startedAt: Date.now(), dist: 0, secs: 0, points: [] }), past: false, page: true, title: '' }; if (!r) return missing();
+  const pg = r.page;
   const gear = await db.all('gear');
-  if (!r.notes.length) { const o = [Math.floor(r.startedAt / 864e5) % PROMPTS.length]; r.notes = [{ q: PROMPTS[o[0]], a: '' }, { q: PROMPTS[(o[0] + 3) % PROMPTS.length], a: '' }]; }
+  if (pg && !r.notes.length) r.notes = [{ q: 'Dear diary', a: '' }]; else if (!r.notes.length) { const o = [Math.floor(r.startedAt / 864e5) % PROMPTS.length]; r.notes = [{ q: PROMPTS[o[0]], a: '' }, { q: PROMPTS[(o[0] + 3) % PROMPTS.length], a: '' }]; }
   const known = [...new Set((await runs()).flatMap((x) => x.friends))];
   app.innerHTML = `<main class="write"><div class="book"><section class="page" style="--c:${C.petal}"><div class="stitch" id="form">
-    <div class="between"><div>${letters(day(r.startedAt), { shift: 2, cls: 'date' })}<p class="sub">${weekday(r.startedAt)}, ${km(r.dist)} km</p>${r.past ? `<a class="text" href="#past-${r.id}">Change date, distance or route</a>` : ''}</div></div>
-    <label for="place">Where did you run?</label><input id="place" maxlength="60" autocomplete="off" placeholder="Name this place" value="${esc(r.place)}">
-    <label for="friend">Who did you run with?</label><div class="chips" id="friends"></div><form id="addf" class="inline"><input id="friend" list="known" maxlength="30" autocomplete="off" autocapitalize="none" placeholder="Add a name"><datalist id="known">${known.map((f) => `<option value="${esc(f)}">`).join('')}</datalist><button class="p btn small" style="--c:${C.peach}"><span>Add</span></button></form>
-    <fieldset><legend>How did it feel?</legend><div class="moods">${FEEL.map(([t, m, c], i) => `<label><input type="radio" name="feel" value="${i}" ${r.feel === i ? 'checked' : ''}>${berry(m, c)}<span>${t}</span></label>`).join('')}</div></fieldset>
-    <fieldset><legend>How much did it hurt?</legend><div class="hurt"><input id="hurt" type="range" min="0" max="4" step="1" value="${r.hurt}" aria-label="How much did it hurt?"><output id="hurtt"></output></div><div class="chips picks" id="sore">${BODY.map((b) => `<label><input type="checkbox" value="${b}" ${r.where.includes(b) ? 'checked' : ''}><span>${b}</span></label>`).join('')}</div></fieldset>
+    <div class="between"><div>${letters(day(r.startedAt), { shift: 2, cls: 'date' })}<p class="sub">${weekday(r.startedAt)}${pg ? '' : `, ${km(r.dist)} km`}</p>${r.past ? `<a class="text" href="#past-${r.id}">Change date, distance or route</a>` : ''}</div></div>
+    ${pg ? `<label for="when">Date</label><input id="when" type="date" required value="${new Date(r.startedAt).toLocaleDateString('en-CA')}"><label for="title">Title</label><input id="title" maxlength="80" autocomplete="off" placeholder="Rest day, race plans, new shoes" value="${esc(r.title)}">` : `<label for="place">Where did you run?</label><input id="place" maxlength="60" autocomplete="off" placeholder="Name this place" value="${esc(r.place)}">`}
+    <label for="friend">${pg ? 'Who were you with?' : 'Who did you run with?'}</label><div class="chips" id="friends"></div><form id="addf" class="inline"><input id="friend" list="known" maxlength="30" autocomplete="off" autocapitalize="none" placeholder="Add a name"><datalist id="known">${known.map((f) => `<option value="${esc(f)}">`).join('')}</datalist><button class="p btn small" style="--c:${C.peach}"><span>Add</span></button></form>
+    <fieldset><legend>${pg ? 'How are you feeling?' : 'How did it feel?'}</legend><div class="moods">${FEEL.map(([t, m, c], i) => `<label><input type="radio" name="feel" value="${i}" ${r.feel === i ? 'checked' : ''}>${berry(m, c)}<span>${t}</span></label>`).join('')}</div></fieldset>
+    ${pg ? '<div hidden>' : ''}<fieldset><legend>How much did it hurt?</legend><div class="hurt"><input id="hurt" type="range" min="0" max="4" step="1" value="${r.hurt}" aria-label="How much did it hurt?"><output id="hurtt"></output></div><div class="chips picks" id="sore">${BODY.map((b) => `<label><input type="checkbox" value="${b}" ${r.where.includes(b) ? 'checked' : ''}><span>${b}</span></label>`).join('')}</div></fieldset>${pg ? '</div>' : ''}
     <div id="notes"></div><button class="text" data-act="more">Add another question</button>
-    ${gear.length ? `<fieldset><legend>What did you wear?</legend><div class="chips picks" id="wore">${gear.map((g) => `<label><input type="checkbox" value="${g.id}" ${r.gear.includes(g.id) ? 'checked' : ''}><span>${esc(g.name)}</span></label>`).join('')}</div></fieldset>` : ''}
+    ${gear.length && !pg ? `<fieldset><legend>What did you wear?</legend><div class="chips picks" id="wore">${gear.map((g) => `<label><input type="checkbox" value="${g.id}" ${r.gear.includes(g.id) ? 'checked' : ''}><span>${esc(g.name)}</span></label>`).join('')}</div></fieldset>` : ''}
     <div class="lab">Photos</div><div class="thumbs" id="pics"></div></div></section>
     ${r.points.length > 1 ? `<section class="page maps" style="--c:${C.mint}"><div id="map" class="bookmap"></div></section>` : ''}</div>
     ${button('Save to diary', 'blue', 'save', '', 'class="big"')}</main>`;
@@ -132,12 +133,12 @@ async function write(id) {
   leave.push(() => { if (timer) store(); });
   const friends = () => { $('#friends').innerHTML = r.friends.map((f, i) => `<button type="button" class="p chip" style="--c:${C.peach}" data-act="unfriend" data-i="${i}" aria-label="Remove ${esc(f)}">@${esc(f)} <span aria-hidden="true">×</span></button>`).join(''); };
   const hurt = () => { $('#hurtt').textContent = HURT[r.hurt]; $('#sore').hidden = !r.hurt; };
-  const notes = () => { $('#notes').innerHTML = r.notes.map((n, i) => `<div class="note"><div class="between"><label for="n${i}">${esc(n.q)}</label>${n.a ? '' : `<button class="text" data-act="swap" data-i="${i}">Change</button>`}</div><textarea id="n${i}" data-i="${i}" rows="3" maxlength="4000">${esc(n.a)}</textarea></div>`).join(''); };
+  const notes = () => { $('#notes').innerHTML = r.notes.map((n, i) => `<div class="note"><div class="between"><label for="n${i}">${esc(n.q)}</label>${n.a || !PROMPTS.includes(n.q) ? '' : `<button class="text" data-act="swap" data-i="${i}">Change</button>`}</div><textarea id="n${i}" data-i="${i}" rows="${pg && !i ? 7 : 3}" maxlength="4000">${esc(n.a)}</textarea></div>`).join(''); };
   const fresh = () => PROMPTS.filter((q) => !r.notes.some((n) => n.q === q));
   const addFriend = () => { const v = $('#friend').value.trim().replace(/^@/, ''); if (v && !r.friends.includes(v)) { r.friends.push(v); friends(); keep(); } $('#friend').value = ''; };
   const f = $('#form');
   f.addEventListener('submit', (e) => { e.preventDefault(); addFriend(); });
-  f.addEventListener('input', (e) => { const x = e.target; if (x.id === 'place') r.place = x.value.trim(); else if (x.name === 'feel') r.feel = +x.value; else if (x.id === 'hurt') { r.hurt = +x.value; hurt(); } else if (x.tagName === 'TEXTAREA') r.notes[x.dataset.i].a = x.value; else if (x.type === 'checkbox') r[x.closest('#wore') ? 'gear' : 'where'] = [...x.closest('.chips').querySelectorAll(':checked')].map((c) => c.value); keep(); });
+  f.addEventListener('input', (e) => { const x = e.target; if (x.id === 'place') r.place = x.value.trim(); else if (x.id === 'title') r.title = x.value.trim(); else if (x.id === 'when') { const d = new Date(x.value + 'T12:00'); if (+d) { r.startedAt = +d; $('.write .sub').textContent = weekday(d); $('.write .date').outerHTML = letters(day(d), { shift: 2, cls: 'date' }); } } else if (x.name === 'feel') r.feel = +x.value; else if (x.id === 'hurt') { r.hurt = +x.value; hurt(); } else if (x.tagName === 'TEXTAREA') r.notes[x.dataset.i].a = x.value; else if (x.type === 'checkbox') r[x.closest('#wore') ? 'gear' : 'where'] = [...x.closest('.chips').querySelectorAll(':checked')].map((c) => c.value); keep(); });
   acts = { unfriend: (b) => { r.friends.splice(b.dataset.i, 1); friends(); keep(); }, swap: (b) => { const q = fresh(); const k = PROMPTS.indexOf(r.notes[b.dataset.i].q); r.notes[b.dataset.i].q = q.find((x) => PROMPTS.indexOf(x) > k) || q[0]; notes(); keep(); }, more: () => { const q = fresh()[0]; if (!q) return toast('You’ve used every question.'); r.notes.push({ q, a: '' }); notes(); $(`#n${r.notes.length - 1}`).focus(); },
     save: async () => { addFriend(); r.saved = true; r.notes = r.notes.filter((n) => n.a.trim()); if (!r.hurt) r.where = []; await store(); toast('Saved to diary.'); location.replace('#run-' + r.id); } };
   friends(); hurt(); notes(); await photos($('#pics'), (p) => p.runId === r.id, { runId: r.id });
@@ -150,22 +151,22 @@ async function page(id) {
   const r = await db.get('runs', id); if (!r) return missing(); if (!r.saved) return void location.replace('#write-' + id);
   const gear = (await db.all('gear')).filter((g) => r.gear.includes(g.id)), pics = (await db.all('photos')).filter((p) => p.runId === id), sp = splits(r.points, r.dist, r.secs), quick = Math.min(...sp.map((s) => s.secs / s.part)), rg = r.past ? null : speedRange(r.points), f = FEEL[r.feel];
   const row = (v, l) => `<div><b>${v}</b><span>${l}</span></div>`;
-  app.innerHTML = `<main class="entry">${head('DIARY', 1, round('Edit page', 'pen', 'petal', 'edit') + round('Delete run', 'bin', 'coral', 'bin'))}
+  app.innerHTML = `<main class="entry">${head('DIARY', 1, round('Edit page', 'pen', 'petal', 'edit') + round(r.page ? 'Delete page' : 'Delete run', 'bin', 'coral', 'bin'))}
   <div class="book"><section class="page" style="--c:${C.petal}"><div class="stitch">
-    <div class="between"><div>${letters(day(r.startedAt), { tag: 'h2', shift: 2, cls: 'date' })}<p class="sub">${weekday(r.startedAt)}, ${esc(where(r))}</p></div><button class="love" data-act="love" aria-label="Favourite" aria-pressed="${r.loved}">${heart('coral', r.loved)}</button></div>
+    <div class="between"><div>${letters(day(r.startedAt), { tag: 'h2', shift: 2, cls: 'date' })}<p class="sub">${weekday(r.startedAt)}${r.page ? '' : `, ${esc(where(r))}`}</p></div><button class="love" data-act="love" aria-label="Favourite" aria-pressed="${r.loved}">${heart('coral', r.loved)}</button></div>${r.title ? `<h2>${esc(r.title)}</h2>` : ''}
     ${r.friends.length ? `<div class="chips">${r.friends.map((x) => `<span class="p chip" style="--c:${C.peach}">@${esc(x)}</span>`).join('')}</div>` : ''}
-    ${f || r.hurt ? `<div class="felt">${f ? berry(f[1], f[2]) : ''}<p>${f ? `Felt ${f[0].toLowerCase()}. ` : ''}${r.hurt ? `Hurt: ${HURT[r.hurt].toLowerCase()}${r.where.length ? ` (${esc(r.where.join(', ').toLowerCase())})` : ''}.` : 'Nothing hurt.'}</p></div>` : ''}
+    ${f || r.hurt ? `<div class="felt">${f ? berry(f[1], f[2]) : ''}<p>${f ? `Felt ${f[0].toLowerCase()}. ` : ''}${r.page ? '' : r.hurt ? `Hurt: ${HURT[r.hurt].toLowerCase()}${r.where.length ? ` (${esc(r.where.join(', ').toLowerCase())})` : ''}.` : 'Nothing hurt.'}</p></div>` : ''}
     ${r.notes.filter((n) => n.a.trim()).map((n) => `<div class="said"><b>${esc(n.q)}</b><p class="lined">${esc(n.a)}</p></div>`).join('')}
     ${gear.length ? `<p>Wore ${esc(gear.map((g) => g.name).join(', '))}.</p>` : ''}
     ${pics.length ? `<div class="thumbs">${pics.map((p) => `<button class="thumb" data-act="photo" data-id="${p.id}" aria-label="Open photo"><img src="${src(p)}" alt="Photo from this run"></button>`).join('')}</div>` : ''}</div></section>
   ${r.points.length < 2 ? (r.past ? `<section class="page noroute" style="--c:${C.mint}">${shoe()}<p>No route for this run yet.</p><a class="p btn small" style="--c:${C.butter}" href="#past-${r.id}"><span>Draw the route</span></a></section>` : '') : `<section class="page maps" style="--c:${C.mint}"><div id="map" class="bookmap"></div><div class="mapbar"><span id="readout"></span>${button('Replay', 'butter', 'replay', 'play')}</div>
     ${rg ? `<div class="ramp"><span>${kmh(rg[0])}</span><i style="background:${speedRamp}"></i><span>${kmh(rg[1])} km/h</span></div>` : ''}</section>`}</div>
-  <section class="numbers"><div class="stats six">${row(km(r.dist), 'km')}${row(clock(r.secs), 'time')}${row(pace(r.dist, r.secs), 'per km')}${row(r.secs ? kmh(r.dist / r.secs) : '–', 'average km/h')}${r.top ? row(kmh(r.top), 'top km/h') : ''}</div>
+  ${r.page ? '' : `<section class="numbers"><div class="stats six">${row(km(r.dist), 'km')}${row(clock(r.secs), 'time')}${row(pace(r.dist, r.secs), 'per km')}${row(r.secs ? kmh(r.dist / r.secs) : '–', 'average km/h')}${r.top ? row(kmh(r.top), 'top km/h') : ''}</div>
     ${r.gapS ? `<p>Tracking was cut off for ${clock(r.gapS)}. That stretch is drawn as a straight line, so the distance may be a little short.</p>` : ''}
-    ${sp.length && !r.past ? `<h2>Speed by kilometre</h2><div class="splits">${sp.map((s) => { const v = s.part / (s.secs / 3600 || 1), best = 3600 / quick; return `<div><span>${s.part === 1 ? s.km : km(s.part * 1000)}</span><div><i style="width:${Math.max(4, v / best * 100)}%;background:${s.secs / s.part === quick ? C.coral : C.blue}"></i></div><b>${v.toFixed(1)} km/h</b></div>`; }).join('')}</div>` : ''}</section></main>`;
+    ${sp.length && !r.past ? `<h2>Speed by kilometre</h2><div class="splits">${sp.map((s) => { const v = s.part / (s.secs / 3600 || 1), best = 3600 / quick; return `<div><span>${s.part === 1 ? s.km : km(s.part * 1000)}</span><div><i style="width:${Math.max(4, v / best * 100)}%;background:${s.secs / s.part === quick ? C.coral : C.blue}"></i></div><b>${v.toFixed(1)} km/h</b></div>`; }).join('')}</div>` : ''}</section>`}</main>`;
   let m, mk, stop;
   acts = { edit: () => { location.hash = 'write-' + id; }, love: async (b) => { r.loved = !r.loved; await db.put('runs', r); b.innerHTML = heart('coral', r.loved); b.setAttribute('aria-pressed', r.loved); }, photo: (b) => lightbox(pics.find((p) => p.id === b.dataset.id)),
-    bin: async () => { if (await ask('Delete this run?', 'Its route, diary page and photos will be gone for good.', [['y', 'Delete run', 'coral'], ['', 'Keep it', 'blue']])) { for (const p of pics) await db.del('photos', p.id); await db.del('runs', id); toast('Run deleted.'); location.replace('#home'); } },
+    bin: async () => { if (await ask(r.page ? 'Delete this page?' : 'Delete this run?', r.page ? 'Its words and photos will be gone for good.' : 'Its route, diary page and photos will be gone for good.', [['y', r.page ? 'Delete page' : 'Delete run', 'coral'], ['', 'Keep it', 'blue']])) { for (const p of pics) await db.del('photos', p.id); await db.del('runs', id); toast(r.page ? 'Page deleted.' : 'Run deleted.'); location.replace(r.page ? '#diary' : '#home'); } },
     replay: (b) => { if (!m) return; if (stop) return stop(); b.innerHTML = icon('pause') + '<span>Stop</span>'; stop = replay(m, r.points, mk, (d, v) => { const e = $('#readout'); if (e) e.textContent = `${km(d)} km at ${kmh(v)} km/h`; }, () => { stop = null; if (b.isConnected) { b.innerHTML = icon('play') + '<span>Replay</span>'; $('#readout').textContent = ''; } }); } };
   m = r.points.length > 1 ? await makeMap($('#map'), { points: r.points, pad: 46 }) : null;
   if (m) { setSpeedRoute(m, r.points); dot(m, r.points[0].slice(0, 2)); mk = marker(m, r.points.at(-1).slice(0, 2)); if (!r.place) m.once('idle', async () => { r.place = nearestPlace(m, r.points[0]); if (r.place) { await db.put('runs', r); const s = $('.entry .sub'); if (s) s.textContent = `${weekday(r.startedAt)}, ${r.place}`; } }); }
@@ -218,23 +219,27 @@ async function past(id) {
 }
 
 /* ---------- Sync between devices ---------- */
-const WHY = { offline: 'No connection just now. It will sync when you’re back online.', password: 'That password doesn’t match the one saved in Vercel.', setup: 'Sync isn’t set up in Vercel yet. Follow the steps below first.', storage: 'The storage in Vercel isn’t answering. Check that a private Blob store is connected to this project.' };
-const why = () => WHY[sync.error] || 'Sync didn’t finish. It will try again by itself.';
+const WHY = { offline: 'No connection just now. It will sync when you’re back online.', old: 'The version on Vercel doesn’t have sync yet. Put the newest version there first.', setup: 'Vercel doesn’t have your password yet. Add JOURNAL_PASSWORD (10 characters or more), then redeploy.', password: 'That isn’t the password saved in Vercel. If you just changed it there, redeploy first.', nostore: 'No storage is connected. Create a private Blob store, connect it to this project, then redeploy.', storage: 'Storage is connected but can’t save. Check that the Blob store is Private and not paused, then redeploy.' };
+const why = (e = sync.error) => WHY[e] || 'Something didn’t answer. Try again in a minute.';
+const STEPS = ['Newest version is on Vercel', 'Password is set in Vercel', 'Your password matches', 'Storage is connected', 'Storage saves and reads back'];
+const n1 = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 function synced() { return !sync.on ? 'Sync with my computer' : sync.busy ? 'Syncing…' : sync.error ? 'Sync needs a look' : sync.at ? `Synced ${new Date(sync.at).toDateString() === new Date().toDateString() ? 'at ' + new Date(sync.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'on ' + day(sync.at)}` : 'Sync is on'; }
+let checked = null;
 async function syncing() {
+  const ticks = () => checked ? `<section class="card" style="--c:${C[checked.error ? 'coral' : 'leaf']}" id="result"><h2>${checked.error ? 'Not ready yet' : 'Everything is set up'}</h2><ul class="ticks">${STEPS.map((t, i) => { const v = checked.steps[i]; return `<li class="${v ? 'yes' : v === false ? 'no' : 'wait'}"><i aria-hidden="true">${v ? '<svg viewBox="0 0 24 24"><path d="M5 13l5 5L19 7"/></svg>' : v === false ? '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>' : ''}</i><span>${t}<span class="sr">${v ? ': done' : v === false ? ': needs fixing' : ': not checked yet'}</span></span></li>`; }).join('')}</ul><p>${checked.error ? why(checked.error) : `Stored online now: ${n1(checked.count.runs, 'diary page')} and ${n1(checked.count.photos, 'photo')}.`}</p></section>` : '';
   const draw = () => {
-    app.innerHTML = `<main class="past">${head('SYNC', 4)}${sync.on ? `<section class="card" style="--c:${C.mint}"><h2>${synced()}</h2><p>${sync.error ? why() : 'Runs, diary pages, photos, gear and playlist links are shared with your other devices. Songs stay on this one.'}</p><div class="row">${button('Sync now', 'mint', 'now', '', sync.busy ? 'disabled' : '')}${button('Turn off', 'petal', 'off')}</div></section>`
-    : `<form class="card" id="sf" style="--c:${C.mint}"><h2>See your journal on every device</h2><p>Use the same password on your phone and your computer. Your runs, routes and photos are then also kept in private storage in your own Vercel account.</p><label for="spw">Journal password</label><input id="spw" type="password" autocomplete="current-password" required><button class="p btn" style="--c:${C.mint}"><span>Turn on sync</span></button></form>
+    app.innerHTML = `<main class="past">${head('SYNC', 4)}${sync.on ? `<section class="card" style="--c:${C.mint}"><h2>${synced()}</h2><p>${sync.error ? why() : 'Runs, diary pages, photos, gear and playlist links are shared with your other devices. Songs stay on this one.'}</p><div class="row">${button('Sync now', 'mint', 'now', '', sync.busy ? 'disabled' : '')}${button('Turn off', 'petal', 'off')}</div>${button('Check my storage', 'butter', 'check')}</section>${ticks()}`
+    : `<form class="card" id="sf" style="--c:${C.mint}"><h2>See your journal on every device</h2><p>Use the same password on your phone and your computer. Your runs, routes and photos are then also kept in private storage in your own Vercel account.</p><label for="spw">Journal password</label><input id="spw" type="password" autocomplete="current-password" required><button class="p btn" style="--c:${C.mint}"><span>Check and turn on</span></button></form>${ticks()}
     <section class="card" style="--c:${C.butter}"><h2>First time only, in Vercel</h2><ol><li>Open your project, then Storage. Create a Blob store, choose Private and connect it to this project.</li><li>Open Settings, then Environment Variables. Add JOURNAL_PASSWORD with a long password of your own, at least 10 characters.</li><li>Open Deployments and redeploy the newest one. Then come back and type that password here.</li></ol></section>`}</main>`;
-    if (!sync.on) $('#sf').onsubmit = async (e) => { e.preventDefault(); const b = $('#sf button'); b.disabled = true; try { await turnOn($('#spw').value); toast('Sync is on. Bringing everything together…'); draw(); await auto(true); } catch (x) { sync.error = x.message; toast(why()); sync.error = ''; if (b.isConnected) b.disabled = false; } };
+    if (!sync.on) $('#sf').onsubmit = async (e) => { e.preventDefault(); const b = $('#sf button'), pw = $('#spw').value; b.disabled = true; b.textContent = 'Checking…'; checked = await check(pw); if (location.hash !== '#sync') return; if (checked.error) { draw(); $('#spw').value = pw; $('#result').scrollIntoView({ block: 'center' }); return; } await turnOn(pw); toast('Sync is on. Bringing everything together…'); draw(); await auto(true); checked = await check(); if (location.hash === '#sync') draw(); };
   };
-  acts = { now: () => auto(true), off: async () => { if (await ask('Turn off sync on this device?', 'Everything already here stays here. Changes just stop being shared.', [['y', 'Turn off', 'coral'], ['', 'Keep it on', 'blue']])) { await turnOff(); draw(); } } };
-  draw(); on('sync', () => { if (sync.on) draw(); });
+  acts = { now: () => auto(true), check: async (b) => { b.disabled = true; b.textContent = 'Checking…'; checked = await check(); if (location.hash === '#sync') draw(); }, off: async () => { if (await ask('Turn off sync on this device?', 'Everything already here stays here. Changes just stop being shared.', [['y', 'Turn off', 'coral'], ['', 'Keep it on', 'blue']])) { await turnOff(); checked = null; draw(); } } };
+  checked = null; draw(); on('sync', () => { if (sync.on) draw(); });
 }
 // Never while running or writing, so nothing changes under your fingers.
 let soon, lastSync = 0;
 async function auto(force) {
-  clearTimeout(soon); if (!sync.on || /^#(go|write|past)/.test(location.hash) || (!force && Date.now() - lastSync < 60000)) return;
+  clearTimeout(soon); if (!sync.on || /^#(go|write|past|new)/.test(location.hash) || (!force && Date.now() - lastSync < 60000)) return;
   lastSync = Date.now(); const got = await syncNow(), h = location.hash.slice(1) || 'home';
   if (force === true && sync.error) toast(why());
   if (got.length && !document.querySelector('dialog') && (['home', 'diary', 'gallery', 'heatmap'].includes(h) || got.includes('runs/' + h.slice(4)))) show();
@@ -246,7 +251,8 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) auto
 /* ---------- Diary, heatmap, gallery, gear, playlist ---------- */
 async function diary() {
   const list = await runs();
-  app.innerHTML = `<main>${head('DIARY', 1)}${list.length ? `<div class="pages">${list.map((r) => { const f = FEEL[r.feel], n = r.notes.find((x) => x.a)?.a; return `<a class="card leafp" style="--c:${C.petal}" href="#run-${r.id}"><div class="between"><b class="d">${day(r.startedAt)}</b>${r.loved ? heart('coral') : ''}</div><span>${esc(where(r))}, ${km(r.dist)} km</span><div class="felt">${f ? berry(f[1], f[2]) : ''}<p>${r.saved ? esc(n || (f ? `Felt ${f[0].toLowerCase()}.` : 'No words for this one.')) : 'This page isn’t written yet. Tap to write it.'}</p></div></a>`; }).join('')}</div>` : empty(heart('coral'), 'Your first page is waiting', 'Finish a run and you’ll write about it here.')}</main>`;
+  const add = `<a class="p btn addpage" style="--c:${C.petal}" href="#new">${icon('pen')}<span>Write a page</span></a>`;
+  app.innerHTML = `<main>${head('DIARY', 1)}${add}${list.length ? `<div class="pages">${list.map((r) => { const f = FEEL[r.feel], n = r.notes.find((x) => x.a)?.a; return `<a class="card leafp" style="--c:${C.petal}" href="#run-${r.id}"><div class="between"><b class="d">${day(r.startedAt)}</b>${r.loved ? heart('coral') : ''}</div><span>${r.page ? esc(r.title || weekday(r.startedAt)) : `${esc(where(r))}, ${km(r.dist)} km`}</span><div class="felt">${f ? berry(f[1], f[2]) : ''}<p>${r.saved ? esc(n || (f ? `Felt ${f[0].toLowerCase()}.` : 'No words for this one.')) : 'This page isn’t written yet. Tap to write it.'}</p></div></a>`; }).join('')}</div>` : empty(heart('coral'), 'Your first page is waiting', 'Write one now, or finish a run and write about it here.')}</main>`;
 }
 async function heatmap() {
   const list = (await runs()).filter((r) => r.points.length), ar = areas(list), total = list.reduce((a, r) => a + r.dist, 0);
@@ -301,7 +307,7 @@ const empty = (art, t, s) => `<div class="nothing">${art}<h2>${t}</h2><p>${s}</p
 const missing = () => { app.innerHTML = `<main>${head('OOPS', 2)}${empty(berry('tired', 'peach'), 'This page isn’t in your journal', 'It may have been deleted.')}</main>`; };
 
 /* ---------- Router ---------- */
-const views = { home, go, diary, heatmap, gallery, gear, playlist, past: () => past(), sync: syncing };
+const views = { home, go, diary, heatmap, gallery, gear, playlist, past: () => past(), sync: syncing, new: () => write() };
 async function show() {
   const n = ++visit; leave.forEach((f) => f()); leave = []; acts = {}; closeMaps();
   const h = location.hash.slice(1) || 'home', m = h.match(/^(run|write|past)-([a-z0-9]+)$/i);
