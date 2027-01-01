@@ -1,6 +1,6 @@
 // App files: newest version when online, saved copy when not. Map tiles: saved copy first.
-const APP = 'rj-app-2', MAP = 'rj-map-1', KEEP = 600;
-const FILES = ['/', '/styles.css', '/manifest.webmanifest', '/icons/icon-192.png', '/fonts/grandstander-latin-wght-normal.woff2', '/vendor/maplibre-gl.js', '/vendor/maplibre-gl.css', ...['app', 'geo', 'db', 'ui', 'map', 'run', 'music', 'past'].map((f) => `/js/${f}.js`)];
+const APP = 'rj-app-3', MAP = 'rj-map-1', KEEP = 600;
+const FILES = ['/', '/styles.css', '/manifest.webmanifest', '/icons/icon-192.png', '/fonts/grandstander-latin-wght-normal.woff2', '/vendor/maplibre-gl.js', '/vendor/maplibre-gl.css', ...['app', 'geo', 'db', 'ui', 'map', 'run', 'music', 'past', 'sync'].map((f) => `/js/${f}.js`)];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(APP).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((n) => n.startsWith('rj-') && n !== APP && n !== MAP).map((n) => caches.delete(n)))).then(() => self.clients.claim())));
 async function app(req) {
@@ -17,7 +17,7 @@ async function tile(e) {
   return r;
 }
 self.addEventListener('fetch', (e) => {
-  if (e.request.method !== 'GET') return; const u = new URL(e.request.url);
+  const u = new URL(e.request.url); if (e.request.method !== 'GET' || u.pathname.startsWith('/api/')) return;
   if (u.origin === location.origin) e.respondWith(app(e.request));
   else if (u.hostname === 'tiles.openfreemap.org' && u.pathname.endsWith('.pbf')) e.respondWith(tile(e));
 });

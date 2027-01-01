@@ -4,6 +4,7 @@ import { km, pace, kmh, clock, splits } from './geo.js';
 import { makeMap, closeMaps, marker, dot, setRoute, setSpeedRoute, speedRange, speedRamp, setHeat, areas, replay, nearestPlace } from './map.js';
 import { run, locate, unlocate, start, pause, resume, finish, discard, restore } from './run.js';
 import { readFile, fromTaps, length, byHand } from './past.js';
+import { sync, loadSync, turnOn, turnOff, syncNow } from './sync.js';
 import { player, loadSongs, toggle, step, pick, seek } from './music.js';
 
 const app = $('#app'); let acts = {}, leave = [], visit = 0;
@@ -33,13 +34,14 @@ async function home() {
   </section><section class="right">
     <div class="tiles">${tile('diary', 'Diary', 'petal', heart('coral'))}${tile('playlist', 'Playlist', 'blue', berry('great', 'coral'))}${tile('gallery', 'Gallery', 'orchid', snaps())}${tile('gear', 'Outfit and gear', 'cocoa', shoe())}</div>
     <a class="p btn big" style="--c:${C.blue}" href="#go">${icon('play')}<span>${busy ? 'Back to your run' : 'Start run'}</span></a>
-    <button class="text" data-act="backup">Back up or restore</button></section></div></main>`;
+    <div class="foot"><a class="text" href="#sync" id="syncs">${synced()}</a><button class="text" data-act="backup">Back up or restore</button></div></section></div></main>`;
   acts = { prev: () => { month = new Date(month.getFullYear(), month.getMonth() - 1, 1); show(); }, next: () => { month = new Date(month.getFullYear(), month.getMonth() + 1, 1); show(); }, backup };
+  on('sync', () => { const s = $('#syncs'); if (s) s.textContent = synced(); });
   const el = $('#mini'), pts = list.flatMap((r) => r.points);
   if (el && pts.length) { const m = await makeMap(el, { points: pts, still: true, pitch: 0, pad: 24, maxZoom: 13.5 }); if (m) setHeat(m, list); }
 }
 async function backup() {
-  const v = await ask('Back up your journal', 'Runs, diary pages and photos are kept only on this phone. Save a backup file now and then. Songs aren’t included.', [['save', 'Save backup', 'blue'], ['load', 'Restore', 'butter'], ['', 'Close', 'petal']]);
+  const v = await ask('Back up your journal', 'Saves your runs, diary pages and photos in one file. Songs aren’t included.', [['save', 'Save backup', 'blue'], ['load', 'Restore', 'butter'], ['', 'Close', 'petal']]);
   if (v === 'save') {
     const file = new File([await db.exportAll()], `running-journal-${new Date().toLocaleDateString('en-CA')}.json`, { type: 'application/json' });
     if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; } }
@@ -126,8 +128,8 @@ async function write(id) {
     <div class="lab">Photos</div><div class="thumbs" id="pics"></div></div></section>
     ${r.points.length > 1 ? `<section class="page maps" style="--c:${C.mint}"><div id="map" class="bookmap"></div></section>` : ''}</div>
     ${button('Save to diary', 'blue', 'save', '', 'class="big"')}</main>`;
-  let timer; const keep = () => { clearTimeout(timer); timer = setTimeout(() => db.put('runs', r), 400); };
-  leave.push(() => { clearTimeout(timer); if (!gone) db.put('runs', r); }); let gone = false;
+  let timer; const store = () => { clearTimeout(timer); timer = 0; return db.put('runs', r); }, keep = () => { clearTimeout(timer); timer = setTimeout(store, 400); };
+  leave.push(() => { if (timer) store(); });
   const friends = () => { $('#friends').innerHTML = r.friends.map((f, i) => `<button type="button" class="p chip" style="--c:${C.peach}" data-act="unfriend" data-i="${i}" aria-label="Remove ${esc(f)}">@${esc(f)} <span aria-hidden="true">×</span></button>`).join(''); };
   const hurt = () => { $('#hurtt').textContent = HURT[r.hurt]; $('#sore').hidden = !r.hurt; };
   const notes = () => { $('#notes').innerHTML = r.notes.map((n, i) => `<div class="note"><div class="between"><label for="n${i}">${esc(n.q)}</label>${n.a ? '' : `<button class="text" data-act="swap" data-i="${i}">Change</button>`}</div><textarea id="n${i}" data-i="${i}" rows="3" maxlength="4000">${esc(n.a)}</textarea></div>`).join(''); };
@@ -137,7 +139,7 @@ async function write(id) {
   f.addEventListener('submit', (e) => { e.preventDefault(); addFriend(); });
   f.addEventListener('input', (e) => { const x = e.target; if (x.id === 'place') r.place = x.value.trim(); else if (x.name === 'feel') r.feel = +x.value; else if (x.id === 'hurt') { r.hurt = +x.value; hurt(); } else if (x.tagName === 'TEXTAREA') r.notes[x.dataset.i].a = x.value; else if (x.type === 'checkbox') r[x.closest('#wore') ? 'gear' : 'where'] = [...x.closest('.chips').querySelectorAll(':checked')].map((c) => c.value); keep(); });
   acts = { unfriend: (b) => { r.friends.splice(b.dataset.i, 1); friends(); keep(); }, swap: (b) => { const q = fresh(); const k = PROMPTS.indexOf(r.notes[b.dataset.i].q); r.notes[b.dataset.i].q = q.find((x) => PROMPTS.indexOf(x) > k) || q[0]; notes(); keep(); }, more: () => { const q = fresh()[0]; if (!q) return toast('You’ve used every question.'); r.notes.push({ q, a: '' }); notes(); $(`#n${r.notes.length - 1}`).focus(); },
-    save: async () => { addFriend(); r.saved = true; r.notes = r.notes.filter((n) => n.a.trim()); if (!r.hurt) r.where = []; await db.put('runs', r); toast('Saved to diary.'); location.replace('#run-' + r.id); } };
+    save: async () => { addFriend(); r.saved = true; r.notes = r.notes.filter((n) => n.a.trim()); if (!r.hurt) r.where = []; await store(); toast('Saved to diary.'); location.replace('#run-' + r.id); } };
   friends(); hurt(); notes(); await photos($('#pics'), (p) => p.runId === r.id, { runId: r.id });
   const m = r.points.length > 1 && await makeMap($('#map'), { points: r.points, pad: 46 });
   if (m) { setSpeedRoute(m, r.points); marker(m, r.points.at(-1).slice(0, 2)); m.once('idle', () => { if (!r.place && $('#place')) { const n = nearestPlace(m, r.points[0]); if (n) { r.place = $('#place').value = n; keep(); } } }); }
@@ -215,6 +217,32 @@ async function past(id) {
   if (!near && !taps.length) navigator.geolocation?.getCurrentPosition((p) => { if (m.getContainer().isConnected && !taps.length) m.jumpTo({ center: [p.coords.longitude, p.coords.latitude], zoom: 14.5 }); }, () => {}, { timeout: 10000 });
 }
 
+/* ---------- Sync between devices ---------- */
+const WHY = { offline: 'No connection just now. It will sync when you’re back online.', password: 'That password doesn’t match the one saved in Vercel.', setup: 'Sync isn’t set up in Vercel yet. Follow the steps below first.', storage: 'The storage in Vercel isn’t answering. Check that a private Blob store is connected to this project.' };
+const why = () => WHY[sync.error] || 'Sync didn’t finish. It will try again by itself.';
+function synced() { return !sync.on ? 'Sync with my computer' : sync.busy ? 'Syncing…' : sync.error ? 'Sync needs a look' : sync.at ? `Synced ${new Date(sync.at).toDateString() === new Date().toDateString() ? 'at ' + new Date(sync.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'on ' + day(sync.at)}` : 'Sync is on'; }
+async function syncing() {
+  const draw = () => {
+    app.innerHTML = `<main class="past">${head('SYNC', 4)}${sync.on ? `<section class="card" style="--c:${C.mint}"><h2>${synced()}</h2><p>${sync.error ? why() : 'Runs, diary pages, photos, gear and playlist links are shared with your other devices. Songs stay on this one.'}</p><div class="row">${button('Sync now', 'mint', 'now', '', sync.busy ? 'disabled' : '')}${button('Turn off', 'petal', 'off')}</div></section>`
+    : `<form class="card" id="sf" style="--c:${C.mint}"><h2>See your journal on every device</h2><p>Use the same password on your phone and your computer. Your runs, routes and photos are then also kept in private storage in your own Vercel account.</p><label for="spw">Journal password</label><input id="spw" type="password" autocomplete="current-password" required><button class="p btn" style="--c:${C.mint}"><span>Turn on sync</span></button></form>
+    <section class="card" style="--c:${C.butter}"><h2>First time only, in Vercel</h2><ol><li>Open your project, then Storage. Create a Blob store, choose Private and connect it to this project.</li><li>Open Settings, then Environment Variables. Add JOURNAL_PASSWORD with a long password of your own, at least 10 characters.</li><li>Open Deployments and redeploy the newest one. Then come back and type that password here.</li></ol></section>`}</main>`;
+    if (!sync.on) $('#sf').onsubmit = async (e) => { e.preventDefault(); const b = $('#sf button'); b.disabled = true; try { await turnOn($('#spw').value); toast('Sync is on. Bringing everything together…'); draw(); await auto(true); } catch (x) { sync.error = x.message; toast(why()); sync.error = ''; if (b.isConnected) b.disabled = false; } };
+  };
+  acts = { now: () => auto(true), off: async () => { if (await ask('Turn off sync on this device?', 'Everything already here stays here. Changes just stop being shared.', [['y', 'Turn off', 'coral'], ['', 'Keep it on', 'blue']])) { await turnOff(); draw(); } } };
+  draw(); on('sync', () => { if (sync.on) draw(); });
+}
+// Never while running or writing, so nothing changes under your fingers.
+let soon, lastSync = 0;
+async function auto(force) {
+  clearTimeout(soon); if (!sync.on || /^#(go|write|past)/.test(location.hash) || (!force && Date.now() - lastSync < 60000)) return;
+  lastSync = Date.now(); const got = await syncNow(), h = location.hash.slice(1) || 'home';
+  if (force === true && sync.error) toast(why());
+  if (got.length && !document.querySelector('dialog') && (['home', 'diary', 'gallery', 'heatmap'].includes(h) || got.includes('runs/' + h.slice(4)))) show();
+}
+addEventListener('saved', () => { lastSync = 0; clearTimeout(soon); soon = setTimeout(auto, 4000); });
+addEventListener('online', () => { lastSync = 0; auto(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) auto(); });
+
 /* ---------- Diary, heatmap, gallery, gear, playlist ---------- */
 async function diary() {
   const list = await runs();
@@ -273,13 +301,13 @@ const empty = (art, t, s) => `<div class="nothing">${art}<h2>${t}</h2><p>${s}</p
 const missing = () => { app.innerHTML = `<main>${head('OOPS', 2)}${empty(berry('tired', 'peach'), 'This page isn’t in your journal', 'It may have been deleted.')}</main>`; };
 
 /* ---------- Router ---------- */
-const views = { home, go, diary, heatmap, gallery, gear, playlist, past: () => past() };
+const views = { home, go, diary, heatmap, gallery, gear, playlist, past: () => past(), sync: syncing };
 async function show() {
   const n = ++visit; leave.forEach((f) => f()); leave = []; acts = {}; closeMaps();
   const h = location.hash.slice(1) || 'home', m = h.match(/^(run|write|past)-([a-z0-9]+)$/i);
-  try { await (m ? ({ run: page, write, past })[m[1]](m[2]) : (views[h] || home)()); if (n === visit) scrollTo(0, 0); } catch (e) { console.error(e); if (n === visit) app.innerHTML = `<main>${head('OOPS', 2)}<div class="nothing">${berry('ouch', 'coral')}<h2>This screen couldn’t open</h2><p>Your browser may be blocking storage. Private browsing does this. Open the app in a normal tab.</p></div></main>`; }
+  try { await (m ? ({ run: page, write, past })[m[1]](m[2]) : (views[h] || home)()); if (n === visit) scrollTo(0, 0); auto(); } catch (e) { console.error(e); if (n === visit) app.innerHTML = `<main>${head('OOPS', 2)}<div class="nothing">${berry('ouch', 'coral')}<h2>This screen couldn’t open</h2><p>Your browser may be blocking storage. Private browsing does this. Open the app in a normal tab.</p></div></main>`; }
 }
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b && acts[b.dataset.act]) acts[b.dataset.act](b); });
 addEventListener('hashchange', show);
-restore().catch(() => false).then((r) => { if (r) { history.replaceState(null, '', '#go'); } show(); loadSongs().catch(() => {}); });
+Promise.all([restore().catch(() => false), loadSync().catch(() => {})]).then(([r]) => { if (r) { history.replaceState(null, '', '#go'); } show(); loadSongs().catch(() => {}); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

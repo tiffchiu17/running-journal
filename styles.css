@@ -40,7 +40,7 @@ svg.heart{stroke-width:1.4}
 .heatcard{flex:1}.mini{min-height:150px;flex:1;border-radius:12px;overflow:hidden;pointer-events:none}.mini.empty{display:flex;align-items:center;justify-content:center;gap:16px;padding:0 8px}.mini.empty svg{width:56px;height:84px;flex:none}
 .legend{display:flex;gap:14px;font-size:15px;flex-wrap:wrap}.legend span{display:flex;align-items:center;gap:6px}.legend i{width:15px;height:15px;border:2px solid var(--ink);border-radius:50%}
 .tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 20px}.tile{min-height:112px;padding:14px 8px 8px 14px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;font-weight:700;font-size:16px}.tile svg{height:54px;width:76px}
-.right .big{margin-top:auto}.right .text{align-self:center;margin:-8px 0}
+.right .big{margin-top:auto}.foot{display:flex;flex-wrap:wrap;justify-content:center;gap:0 24px;margin:-8px 0}
 
 /* full-screen maps */
 .fullmap{position:fixed!important;inset:0}.go,.heat{min-height:100dvh;max-width:none;justify-content:space-between;pointer-events:none}.go>*,.heat>*{pointer-events:auto}.go .top,.heat .head{position:relative;z-index:2;pointer-events:none}.go .top button,.heat .head a{pointer-events:auto}
@@ -95,3 +95,4 @@ dialog{color:inherit}.ask{width:min(360px,calc(100% - 40px));border:2.5px solid 
 .drawbox{border:2.5px solid var(--ink);border-radius:18px;overflow:hidden}.drawbox .maplibregl-canvas{cursor:crosshair}.past details p{margin-top:6px}.past summary{font-weight:600;min-height:44px;display:flex;align-items:center;text-decoration:underline;text-underline-offset:4px;cursor:pointer}.past .text{padding-inline:8px}
 .noroute{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:26px}.noroute svg{width:100px;height:66px}
 @media(min-width:820px){.past{max-width:640px}}
+.past ol{margin:0;padding-inline-start:22px;display:flex;flex-direction:column;gap:10px}.past .row{margin-top:4px}button:disabled{opacity:.5}
