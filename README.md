@@ -15,12 +15,13 @@ Open http://localhost:4173. Location needs `localhost` or HTTPS, so a phone must
 
 ## Put it online with Vercel (free)
 
-1. Put this folder's contents in a GitHub repository, with `index.html` at the top level.
-2. In Vercel choose **Add New, Project**, then import the repository.
-3. Framework preset: **Other**. Leave the build command and output directory empty. Press **Deploy**.
-4. On the iPhone, open the address in Safari, then **Share, Add to Home Screen**. Use that icon from then on: it keeps its own separate data from Safari.
+Quickest: sign in at Vercel, open https://vercel.com/drop, drop in the zip, name the project and deploy.
 
-Later changes pushed to the repository go live by themselves.
+With GitHub: put these files in a repository with `index.html` at the top level, then in Vercel import it as a new project. Framework preset **Other**, no build command.
+
+On the iPhone, open the address in Safari, then **Share, Add to Home Screen**. Use that icon from then on. Runs are stored per web address and the icon keeps its own data, so save a backup before changing either.
+
+With GitHub, later changes pushed to the repository go live by themselves.
 
 ## Tests
 
