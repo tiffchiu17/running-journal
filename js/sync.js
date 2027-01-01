@@ -28,7 +28,7 @@ export async function turnOn(pass) { await call({ op: 'index' }, pass); key = pa
 export async function check(pass = key) {
   const out = { steps: [null, null, null, null, null], error: '', count: null };
   try { const { items } = await call({ op: 'check' }, pass); out.steps.fill(true); const live = Object.entries(items).filter(([, u]) => u > 0).map(([k]) => k.split('/')[0]); out.count = { runs: live.filter((s) => s === 'runs').length, photos: live.filter((s) => s === 'photos').length }; }
-  catch (e) { out.error = e.message; const at = { old: 0, setup: 1, password: 2, nostore: 3, storage: 4 }[e.message]; if (at != null) { out.steps.fill(true, 0, at); out.steps[at] = false; } }
+  catch (e) { out.error = e.message; const at = { old: 0, setup: 1, password: 2, nostore: 3, nokey: 3, storage: 4 }[e.message]; if (at != null) { out.steps.fill(true, 0, at); out.steps[at] = false; } }
   return out;
 }
 export async function turnOff() { key = ''; sync.on = false; sync.at = 0; await db.del('kv', 'sync'); tell(); }
