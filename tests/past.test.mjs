@@ -1,0 +1,7 @@
+import test from 'node:test'; import assert from 'node:assert/strict';
+import { fromFixes, fromTaps, length } from '../js/past.js'; import { splits } from '../js/geo.js';
+const M = 1 / 111195, T = 1.7e12, seg = (n, v, t0, y0, step = 1) => Array.from({ length: n }, (_, i) => ({ lng: 114.26, lat: 22.3 + (y0 + i * step * v) * M, t: T + (t0 + i * step) * 1000 }));
+test('reads distance, time and speed from a file', () => { for (const step of [1, 5]) { const r = fromFixes([seg(1200 / step, 3, 0, 0, step)]); assert.ok(Math.abs(r.dist - 3600) < 30, r.dist); assert.ok(Math.abs(r.secs - 1200) < 8); assert.ok(Math.abs(r.top - 3) < .2, r.top); assert.equal(r.startedAt, T); assert.equal(splits(r.points, r.dist, r.secs).length, 4); } });
+test('a long stop does not count as running time', () => { const r = fromFixes([[...seg(300, 3, 0, 0), ...seg(300, 3, 900, 900)]]); assert.ok(Math.abs(r.secs - 600) < 8, r.secs); assert.ok(Math.abs(r.dist - 1797) < 10, r.dist); });
+test('files without times or positions are refused', () => { assert.equal(fromFixes([]), null); assert.equal(fromFixes([seg(300, 3, 0, 0).map((p) => ({ ...p, t: NaN }))]), null); });
+test('a drawn route is stretched to what was entered', () => { const taps = [[114.26, 22.3], [114.26, 22.31], [114.27, 22.31]], p = fromTaps(taps, 3000, 900); assert.ok(length(taps) > 2000); assert.equal(p.at(-1)[5], 3000); assert.equal(p.at(-1)[2], 900); assert.ok(p.length > 100); assert.deepEqual(fromTaps([], 3000, 900), []); });

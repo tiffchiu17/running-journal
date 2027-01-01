@@ -1,6 +1,6 @@
 // App files: newest version when online, saved copy when not. Map tiles: saved copy first.
-const APP = 'rj-app-1', MAP = 'rj-map-1', KEEP = 600;
-const FILES = ['/', '/styles.css', '/manifest.webmanifest', '/icons/icon-192.png', '/fonts/grandstander-latin-wght-normal.woff2', '/vendor/maplibre-gl.js', '/vendor/maplibre-gl.css', ...['app', 'geo', 'db', 'ui', 'map', 'run', 'music'].map((f) => `/js/${f}.js`)];
+const APP = 'rj-app-2', MAP = 'rj-map-1', KEEP = 600;
+const FILES = ['/', '/styles.css', '/manifest.webmanifest', '/icons/icon-192.png', '/fonts/grandstander-latin-wght-normal.woff2', '/vendor/maplibre-gl.js', '/vendor/maplibre-gl.css', ...['app', 'geo', 'db', 'ui', 'map', 'run', 'music', 'past'].map((f) => `/js/${f}.js`)];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(APP).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((n) => n.startsWith('rj-') && n !== APP && n !== MAP).map((n) => caches.delete(n)))).then(() => self.clients.claim())));
 async function app(req) {

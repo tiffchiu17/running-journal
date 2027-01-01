@@ -3,6 +3,7 @@ import { $, esc, C, letters, berry, heart, flower, shoe, snaps, icon, round, but
 import { km, pace, kmh, clock, splits } from './geo.js';
 import { makeMap, closeMaps, marker, dot, setRoute, setSpeedRoute, speedRange, speedRamp, setHeat, areas, replay, nearestPlace } from './map.js';
 import { run, locate, unlocate, start, pause, resume, finish, discard, restore } from './run.js';
+import { readFile, fromTaps, length, byHand } from './past.js';
 import { player, loadSongs, toggle, step, pick, seek } from './music.js';
 
 const app = $('#app'); let acts = {}, leave = [], visit = 0;
@@ -27,7 +28,7 @@ async function home() {
     <div class="calbar" role="img" aria-label="${ran.size} running days this month">${Array.from({ length: days }, (_, i) => `<i class="${ran.has(i + 1) ? 'ran' : ''}"></i>`).join('')}</div>
     <div class="col"><div class="month"><h2>${month.toLocaleDateString('en-GB', { month: 'long' })} ${String(month.getFullYear()).slice(2)}</h2><span><button class="bare" data-act="prev" aria-label="Previous month">${icon('back')}</button><button class="bare" data-act="next" aria-label="Next month" ${isNow ? 'disabled' : ''}>${icon('fwd')}</button></span></div>
       <div class="runs">${mine.length ? mine.map((r) => `<a href="#run-${r.id}"><b>${shortDay(r.startedAt)}</b><span>${esc(where(r))}</span><b>${km(r.dist)} km</b></a>`).join('') : `<p>${list.length ? 'No runs this month.' : 'Your runs will be listed here. Tap Start run to add the first one.'}</p>`}</div>
-      ${mine.length > 1 ? `<p class="sum">${mine.length} runs, ${km(sum)} km</p>` : ''}
+      <div class="between addpast">${mine.length > 1 ? `<span>${mine.length} runs, ${km(sum)} km</span>` : ''}<a class="text" href="#past">Add a past run</a></div>
       <a class="card heatcard" href="#heatmap" style="--c:${C.mint}"><b>Where you run</b>${list.length ? `<div id="mini" class="mini"></div>${LEGEND}` : `<div class="mini empty">${flower()}<span>Finished runs colour in this map.</span></div>`}</a></div>
   </section><section class="right">
     <div class="tiles">${tile('diary', 'Diary', 'petal', heart('coral'))}${tile('playlist', 'Playlist', 'blue', berry('great', 'coral'))}${tile('gallery', 'Gallery', 'orchid', snaps())}${tile('gear', 'Outfit and gear', 'cocoa', shoe())}</div>
@@ -115,7 +116,7 @@ async function write(id) {
   if (!r.notes.length) { const o = [Math.floor(r.startedAt / 864e5) % PROMPTS.length]; r.notes = [{ q: PROMPTS[o[0]], a: '' }, { q: PROMPTS[(o[0] + 3) % PROMPTS.length], a: '' }]; }
   const known = [...new Set((await runs()).flatMap((x) => x.friends))];
   app.innerHTML = `<main class="write"><div class="book"><section class="page" style="--c:${C.petal}"><div class="stitch" id="form">
-    <div class="between"><div>${letters(day(r.startedAt), { shift: 2, cls: 'date' })}<p class="sub">${weekday(r.startedAt)}, ${km(r.dist)} km</p></div></div>
+    <div class="between"><div>${letters(day(r.startedAt), { shift: 2, cls: 'date' })}<p class="sub">${weekday(r.startedAt)}, ${km(r.dist)} km</p>${r.past ? `<a class="text" href="#past-${r.id}">Change date, distance or route</a>` : ''}</div></div>
     <label for="place">Where did you run?</label><input id="place" maxlength="60" autocomplete="off" placeholder="Name this place" value="${esc(r.place)}">
     <label for="friend">Who did you run with?</label><div class="chips" id="friends"></div><form id="addf" class="inline"><input id="friend" list="known" maxlength="30" autocomplete="off" autocapitalize="none" placeholder="Add a name"><datalist id="known">${known.map((f) => `<option value="${esc(f)}">`).join('')}</datalist><button class="p btn small" style="--c:${C.peach}"><span>Add</span></button></form>
     <fieldset><legend>How did it feel?</legend><div class="moods">${FEEL.map(([t, m, c], i) => `<label><input type="radio" name="feel" value="${i}" ${r.feel === i ? 'checked' : ''}>${berry(m, c)}<span>${t}</span></label>`).join('')}</div></fieldset>
@@ -123,7 +124,7 @@ async function write(id) {
     <div id="notes"></div><button class="text" data-act="more">Add another question</button>
     ${gear.length ? `<fieldset><legend>What did you wear?</legend><div class="chips picks" id="wore">${gear.map((g) => `<label><input type="checkbox" value="${g.id}" ${r.gear.includes(g.id) ? 'checked' : ''}><span>${esc(g.name)}</span></label>`).join('')}</div></fieldset>` : ''}
     <div class="lab">Photos</div><div class="thumbs" id="pics"></div></div></section>
-    <section class="page maps" style="--c:${C.mint}"><div id="map" class="bookmap"></div></section></div>
+    ${r.points.length > 1 ? `<section class="page maps" style="--c:${C.mint}"><div id="map" class="bookmap"></div></section>` : ''}</div>
     ${button('Save to diary', 'blue', 'save', '', 'class="big"')}</main>`;
   let timer; const keep = () => { clearTimeout(timer); timer = setTimeout(() => db.put('runs', r), 400); };
   leave.push(() => { clearTimeout(timer); if (!gone) db.put('runs', r); }); let gone = false;
@@ -138,34 +139,80 @@ async function write(id) {
   acts = { unfriend: (b) => { r.friends.splice(b.dataset.i, 1); friends(); keep(); }, swap: (b) => { const q = fresh(); const k = PROMPTS.indexOf(r.notes[b.dataset.i].q); r.notes[b.dataset.i].q = q.find((x) => PROMPTS.indexOf(x) > k) || q[0]; notes(); keep(); }, more: () => { const q = fresh()[0]; if (!q) return toast('You’ve used every question.'); r.notes.push({ q, a: '' }); notes(); $(`#n${r.notes.length - 1}`).focus(); },
     save: async () => { addFriend(); r.saved = true; r.notes = r.notes.filter((n) => n.a.trim()); if (!r.hurt) r.where = []; await db.put('runs', r); toast('Saved to diary.'); location.replace('#run-' + r.id); } };
   friends(); hurt(); notes(); await photos($('#pics'), (p) => p.runId === r.id, { runId: r.id });
-  const m = r.points.length && await makeMap($('#map'), { points: r.points, pad: 46 });
+  const m = r.points.length > 1 && await makeMap($('#map'), { points: r.points, pad: 46 });
   if (m) { setSpeedRoute(m, r.points); marker(m, r.points.at(-1).slice(0, 2)); m.once('idle', () => { if (!r.place && $('#place')) { const n = nearestPlace(m, r.points[0]); if (n) { r.place = $('#place').value = n; keep(); } } }); }
 }
 
 /* ---------- A finished page: open book, map and replay ---------- */
 async function page(id) {
   const r = await db.get('runs', id); if (!r) return missing(); if (!r.saved) return void location.replace('#write-' + id);
-  const gear = (await db.all('gear')).filter((g) => r.gear.includes(g.id)), pics = (await db.all('photos')).filter((p) => p.runId === id), sp = splits(r.points, r.dist, r.secs), quick = Math.min(...sp.map((s) => s.secs / s.part)), rg = speedRange(r.points), f = FEEL[r.feel];
+  const gear = (await db.all('gear')).filter((g) => r.gear.includes(g.id)), pics = (await db.all('photos')).filter((p) => p.runId === id), sp = splits(r.points, r.dist, r.secs), quick = Math.min(...sp.map((s) => s.secs / s.part)), rg = r.past ? null : speedRange(r.points), f = FEEL[r.feel];
   const row = (v, l) => `<div><b>${v}</b><span>${l}</span></div>`;
   app.innerHTML = `<main class="entry">${head('DIARY', 1, round('Edit page', 'pen', 'petal', 'edit') + round('Delete run', 'bin', 'coral', 'bin'))}
   <div class="book"><section class="page" style="--c:${C.petal}"><div class="stitch">
     <div class="between"><div>${letters(day(r.startedAt), { tag: 'h2', shift: 2, cls: 'date' })}<p class="sub">${weekday(r.startedAt)}, ${esc(where(r))}</p></div><button class="love" data-act="love" aria-label="Favourite" aria-pressed="${r.loved}">${heart('coral', r.loved)}</button></div>
     ${r.friends.length ? `<div class="chips">${r.friends.map((x) => `<span class="p chip" style="--c:${C.peach}">@${esc(x)}</span>`).join('')}</div>` : ''}
     ${f || r.hurt ? `<div class="felt">${f ? berry(f[1], f[2]) : ''}<p>${f ? `Felt ${f[0].toLowerCase()}. ` : ''}${r.hurt ? `Hurt: ${HURT[r.hurt].toLowerCase()}${r.where.length ? ` (${esc(r.where.join(', ').toLowerCase())})` : ''}.` : 'Nothing hurt.'}</p></div>` : ''}
-    ${r.notes.map((n) => `<div class="said"><b>${esc(n.q)}</b><p class="lined">${esc(n.a)}</p></div>`).join('')}
+    ${r.notes.filter((n) => n.a.trim()).map((n) => `<div class="said"><b>${esc(n.q)}</b><p class="lined">${esc(n.a)}</p></div>`).join('')}
     ${gear.length ? `<p>Wore ${esc(gear.map((g) => g.name).join(', '))}.</p>` : ''}
     ${pics.length ? `<div class="thumbs">${pics.map((p) => `<button class="thumb" data-act="photo" data-id="${p.id}" aria-label="Open photo"><img src="${src(p)}" alt="Photo from this run"></button>`).join('')}</div>` : ''}</div></section>
-  <section class="page maps" style="--c:${C.mint}"><div id="map" class="bookmap"></div><div class="mapbar"><span id="readout"></span>${button('Replay', 'butter', 'replay', 'play')}</div>
-    ${rg ? `<div class="ramp"><span>${kmh(rg[0])}</span><i style="background:${speedRamp}"></i><span>${kmh(rg[1])} km/h</span></div>` : ''}</section></div>
-  <section class="numbers"><div class="stats six">${row(km(r.dist), 'km')}${row(clock(r.secs), 'time')}${row(pace(r.dist, r.secs), 'per km')}${row(r.secs ? kmh(r.dist / r.secs) : '–', 'average km/h')}${row(r.top ? kmh(r.top) : '–', 'top km/h')}</div>
+  ${r.points.length < 2 ? (r.past ? `<section class="page noroute" style="--c:${C.mint}">${shoe()}<p>No route for this run yet.</p><a class="p btn small" style="--c:${C.butter}" href="#past-${r.id}"><span>Draw the route</span></a></section>` : '') : `<section class="page maps" style="--c:${C.mint}"><div id="map" class="bookmap"></div><div class="mapbar"><span id="readout"></span>${button('Replay', 'butter', 'replay', 'play')}</div>
+    ${rg ? `<div class="ramp"><span>${kmh(rg[0])}</span><i style="background:${speedRamp}"></i><span>${kmh(rg[1])} km/h</span></div>` : ''}</section>`}</div>
+  <section class="numbers"><div class="stats six">${row(km(r.dist), 'km')}${row(clock(r.secs), 'time')}${row(pace(r.dist, r.secs), 'per km')}${row(r.secs ? kmh(r.dist / r.secs) : '–', 'average km/h')}${r.top ? row(kmh(r.top), 'top km/h') : ''}</div>
     ${r.gapS ? `<p>Tracking was cut off for ${clock(r.gapS)}. That stretch is drawn as a straight line, so the distance may be a little short.</p>` : ''}
-    ${sp.length ? `<h2>Speed by kilometre</h2><div class="splits">${sp.map((s) => { const v = s.part / (s.secs / 3600 || 1), best = 3600 / quick; return `<div><span>${s.part === 1 ? s.km : km(s.part * 1000)}</span><div><i style="width:${Math.max(4, v / best * 100)}%;background:${s.secs / s.part === quick ? C.coral : C.blue}"></i></div><b>${v.toFixed(1)} km/h</b></div>`; }).join('')}</div>` : ''}</section></main>`;
+    ${sp.length && !r.past ? `<h2>Speed by kilometre</h2><div class="splits">${sp.map((s) => { const v = s.part / (s.secs / 3600 || 1), best = 3600 / quick; return `<div><span>${s.part === 1 ? s.km : km(s.part * 1000)}</span><div><i style="width:${Math.max(4, v / best * 100)}%;background:${s.secs / s.part === quick ? C.coral : C.blue}"></i></div><b>${v.toFixed(1)} km/h</b></div>`; }).join('')}</div>` : ''}</section></main>`;
   let m, mk, stop;
   acts = { edit: () => { location.hash = 'write-' + id; }, love: async (b) => { r.loved = !r.loved; await db.put('runs', r); b.innerHTML = heart('coral', r.loved); b.setAttribute('aria-pressed', r.loved); }, photo: (b) => lightbox(pics.find((p) => p.id === b.dataset.id)),
     bin: async () => { if (await ask('Delete this run?', 'Its route, diary page and photos will be gone for good.', [['y', 'Delete run', 'coral'], ['', 'Keep it', 'blue']])) { for (const p of pics) await db.del('photos', p.id); await db.del('runs', id); toast('Run deleted.'); location.replace('#home'); } },
     replay: (b) => { if (!m) return; if (stop) return stop(); b.innerHTML = icon('pause') + '<span>Stop</span>'; stop = replay(m, r.points, mk, (d, v) => { const e = $('#readout'); if (e) e.textContent = `${km(d)} km at ${kmh(v)} km/h`; }, () => { stop = null; if (b.isConnected) { b.innerHTML = icon('play') + '<span>Replay</span>'; $('#readout').textContent = ''; } }); } };
   m = r.points.length > 1 ? await makeMap($('#map'), { points: r.points, pad: 46 }) : null;
-  if (m) { setSpeedRoute(m, r.points); dot(m, r.points[0].slice(0, 2)); mk = marker(m, r.points.at(-1).slice(0, 2)); }
+  if (m) { setSpeedRoute(m, r.points); dot(m, r.points[0].slice(0, 2)); mk = marker(m, r.points.at(-1).slice(0, 2)); if (!r.place) m.once('idle', async () => { r.place = nearestPlace(m, r.points[0]); if (r.place) { await db.put('runs', r); const s = $('.entry .sub'); if (s) s.textContent = `${weekday(r.startedAt)}, ${r.place}`; } }); }
+}
+
+/* ---------- Adding a run from before the app ---------- */
+async function past(id) {
+  const old = id && await db.get('runs', id); if (id && !old?.past) return missing();
+  const list = await runs(), d = new Date(old?.startedAt || Date.now()), z = (n) => String(n).padStart(2, '0'), s = old?.secs || 0;
+  let taps = (old?.taps || []).map((p) => [...p]), typed = !!old;
+  const today = new Date().toLocaleDateString('en-CA'), part = (i, l, v, max) => `<label><input id="${i}" type="number" inputmode="numeric" min="0" max="${max}" placeholder="0" value="${v || ''}"><span>${l}</span></label>`;
+  app.innerHTML = `<main class="past">${head('PAST RUN', 2)}
+  ${old ? '' : `<section class="card" style="--c:${C.peach}"><h2>From Strava or a watch</h2><p>Brings in the real route, time and speed. Choose one or more GPX or TCX files.</p><label class="p btn" style="--c:${C.peach}"><input type="file" id="files" multiple>${icon('plus')}<span>Choose files</span></label><details><summary>How to get files from Strava</summary><p>On a computer, open the run on strava.com, press the three dots, then Export GPX. Send the file to your phone with AirDrop or save it to iCloud Drive.</p></details></section>`}
+  <form id="pf" class="card" style="--c:${C.petal}" novalidate><h2>${old ? 'Change this run' : 'Or fill it in yourself'}</h2>
+    <div class="duo"><label>Date<input id="pd" type="date" max="${today}" value="${old ? d.toLocaleDateString('en-CA') : today}"></label><label>Start time<input id="pt" type="time" value="${old ? z(d.getHours()) + ':' + z(d.getMinutes()) : '08:00'}"></label></div>
+    <label for="pk">Distance in km</label><input id="pk" type="text" inputmode="decimal" autocomplete="off" placeholder="5.24" value="${old ? km(old.dist) : ''}">
+    <fieldset><legend>How long did it take?</legend><div class="hms">${part('ph', 'hours', Math.floor(s / 3600), 99)}${part('pm', 'min', Math.floor(s / 60) % 60, 59)}${part('ps', 'sec', Math.round(s % 60), 59)}</div></fieldset>
+    <div class="lab">Draw the route, if you remember it</div><p class="hint">Tap along the streets you ran. It will show on your heatmap and in Replay.</p>
+    <div class="drawbox"><div id="map" class="bookmap"></div></div><div class="between"><span id="plen" role="status"></span><span><button type="button" class="text" data-act="undo">Undo</button> <button type="button" class="text" data-act="clear">Clear</button></span></div>
+    <button class="p btn big" style="--c:${C.blue}"><span>${old ? 'Save changes' : 'Next: write its page'}</span></button></form></main>`;
+  let m, mk; const paint = () => {
+    const l = length(taps); $('#plen').textContent = taps.length > 1 ? `${km(l)} km drawn` : taps.length ? 'Keep tapping' : '';
+    if (!typed) $('#pk').value = taps.length > 1 ? km(l) : '';
+    if (!m) return; m.getSource('route').setData({ type: 'FeatureCollection', features: taps.length > 1 ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: taps } }] : [] });
+    mk?.remove(); mk = taps.length ? marker(m, taps.at(-1)) : null;
+  };
+  acts = { undo: () => { taps.pop(); paint(); }, clear: () => { taps = []; paint(); } };
+  $('#pk').oninput = () => { typed = !!$('#pk').value.trim(); };
+  $('#pf').onsubmit = async (e) => {
+    e.preventDefault(); const n = (i) => Math.max(0, parseInt($(i).value, 10) || 0), at = +new Date(`${$('#pd').value}T${$('#pt').value || '08:00'}`), secs = n('#ph') * 3600 + n('#pm') * 60 + n('#ps');
+    const dist = parseFloat($('#pk').value.replace(',', '.')) * 1000, bad = (i, t) => { toast(t); $(i).focus(); };
+    if (!Number.isFinite(at)) return bad('#pd', 'Choose the date of your run.'); if (at > Date.now() + 6e4) return bad('#pd', 'That date and time haven’t happened yet.');
+    if (!(dist >= 10 && dist < 1e6)) return bad('#pk', 'Add the distance in km, or draw the route.'); if (!secs) return bad('#pm', 'Add how long it took. A guess is fine.');
+    if (dist / secs > 12) return bad('#pm', 'That’s faster than anyone can run. Check the distance and time.');
+    const v = { startedAt: at, dist, secs, taps, points: fromTaps(taps, dist, secs) }, r = old ? { ...old, ...v } : byHand(db.uid('m'), v);
+    await db.put('runs', r); month = new Date(d.setTime(at) && d.getFullYear(), d.getMonth(), 1); location.replace('#' + (r.saved ? 'run-' : 'write-') + r.id);
+  };
+  if (!old) $('#files').onchange = async (e) => {
+    const files = [...e.target.files], have = list.map((r) => r.startedAt); let ok = [], twice = 0, no = 0;
+    toast(files.length > 1 ? `Reading ${files.length} files…` : 'Reading your run…');
+    for (const f of files) { const r = await readFile(f).catch(() => null); if (!r) no++; else if (have.some((t) => Math.abs(t - r.startedAt) < 12e4)) twice++; else { await db.put('runs', r); have.push(r.startedAt); ok.push(r); } }
+    e.target.value = ''; const say = [ok.length && `Added ${ok.length} ${ok.length === 1 ? 'run' : 'runs'}.`, twice && `${twice} already in your journal.`, no && `${no} couldn’t be read. Use GPX or TCX files with times in them.`].filter(Boolean).join(' ');
+    toast(say); if (!ok.length) return; const t = new Date(Math.max(...ok.map((r) => r.startedAt))); month = new Date(t.getFullYear(), t.getMonth(), 1);
+    if (location.hash === '#past') location.replace(ok.length === 1 ? '#write-' + ok[0].id : '#home');
+  };
+  paint(); const near = list.find((r) => r.points.length)?.points[0].slice(0, 2);
+  m = await makeMap($('#map'), taps.length > 1 ? { points: taps, pitch: 0 } : { center: near, zoom: near ? 14.5 : 10.5, pitch: 0 }); if (!m) return;
+  m.on('click', (e) => { taps.push([+e.lngLat.lng.toFixed(6), +e.lngLat.lat.toFixed(6)]); paint(); }); paint();
+  if (!near && !taps.length) navigator.geolocation?.getCurrentPosition((p) => { if (m.getContainer().isConnected && !taps.length) m.jumpTo({ center: [p.coords.longitude, p.coords.latitude], zoom: 14.5 }); }, () => {}, { timeout: 10000 });
 }
 
 /* ---------- Diary, heatmap, gallery, gear, playlist ---------- */
@@ -226,11 +273,11 @@ const empty = (art, t, s) => `<div class="nothing">${art}<h2>${t}</h2><p>${s}</p
 const missing = () => { app.innerHTML = `<main>${head('OOPS', 2)}${empty(berry('tired', 'peach'), 'This page isn’t in your journal', 'It may have been deleted.')}</main>`; };
 
 /* ---------- Router ---------- */
-const views = { home, go, diary, heatmap, gallery, gear, playlist };
+const views = { home, go, diary, heatmap, gallery, gear, playlist, past: () => past() };
 async function show() {
   const n = ++visit; leave.forEach((f) => f()); leave = []; acts = {}; closeMaps();
-  const h = location.hash.slice(1) || 'home', m = h.match(/^(run|write)-([a-z0-9]+)$/i);
-  try { await (m ? (m[1] === 'run' ? page : write)(m[2]) : (views[h] || home)()); if (n === visit) scrollTo(0, 0); } catch (e) { console.error(e); if (n === visit) app.innerHTML = `<main>${head('OOPS', 2)}<div class="nothing">${berry('ouch', 'coral')}<h2>This screen couldn’t open</h2><p>Your browser may be blocking storage. Private browsing does this. Open the app in a normal tab.</p></div></main>`; }
+  const h = location.hash.slice(1) || 'home', m = h.match(/^(run|write|past)-([a-z0-9]+)$/i);
+  try { await (m ? ({ run: page, write, past })[m[1]](m[2]) : (views[h] || home)()); if (n === visit) scrollTo(0, 0); } catch (e) { console.error(e); if (n === visit) app.innerHTML = `<main>${head('OOPS', 2)}<div class="nothing">${berry('ouch', 'coral')}<h2>This screen couldn’t open</h2><p>Your browser may be blocking storage. Private browsing does this. Open the app in a normal tab.</p></div></main>`; }
 }
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b && acts[b.dataset.act]) acts[b.dataset.act](b); });
 addEventListener('hashchange', show);

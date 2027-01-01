@@ -37,7 +37,7 @@ export async function importAll(text) {
   let n = 0;
   for (const r of ok(d.runs)) {
     const points = (Array.isArray(r.points) ? r.points : []).filter((p) => Array.isArray(p) && p.length === 6 && p.every(Number.isFinite));
-    await put('runs', { id: r.id, startedAt: num(r.startedAt), secs: num(r.secs), dist: num(r.dist), top: num(r.top), gapS: num(r.gapS), points, place: str(r.place, 60), friends: list(r.friends), feel: num(r.feel), hurt: num(r.hurt), where: list(r.where), gear: list(r.gear), loved: !!r.loved, saved: !!r.saved,
+    await put('runs', { id: r.id, startedAt: num(r.startedAt), secs: num(r.secs), dist: num(r.dist), top: num(r.top), gapS: num(r.gapS), points, place: str(r.place, 60), friends: list(r.friends), feel: num(r.feel), hurt: num(r.hurt), where: list(r.where), gear: list(r.gear), loved: !!r.loved, saved: !!r.saved, past: !!r.past, taps: (Array.isArray(r.taps) ? r.taps : []).filter((p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)),
       notes: (Array.isArray(r.notes) ? r.notes : []).slice(0, 12).map((x) => ({ q: str(x?.q, 200), a: str(x?.a) })) }); n++;
   }
   for (const g of ok(d.gear)) await put('gear', { id: g.id, name: str(g.name, 60), t: num(g.t) });
