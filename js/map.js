@@ -97,9 +97,9 @@ export function setSpeedRoute(map, points) {
   map.getSource('route').setData(fc(out));
 }
 
-// Runs the marker along the route, covering it in about 14 seconds.
+// Replays the run on fast-forward in about 14 seconds, keeping its real pacing: faster where you ran faster.
 export function replay(map, points, mk, onStep, done) {
-  const total = points.at(-1)[5] || 1, ms = 14000, from = performance.now(); let raf, stop = false;
+  const total = points.at(-1)[2] || 1, ms = 14000, from = performance.now(); let raf, stop = false;
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const fade = (v) => ['route', 'route-edge'].forEach((l) => map.setPaintProperty(l, 'line-opacity', v)); fade(.3);
   if (!calm) map.easeTo({ center: points[0].slice(0, 2), zoom: Math.max(map.getZoom(), 15.3), pitch: 60, duration: 700 });
@@ -107,13 +107,13 @@ export function replay(map, points, mk, onStep, done) {
   let i = 1, last = 0;
   const step = (now) => {
     if (stop || !live.has(map)) return;
-    const d = Math.min(1, Math.max(0, now - from - 700) / ms) * total;
-    while (i < points.length - 1 && points[i][5] < d) i++;
-    const a = points[i - 1], b = points[i], k = Math.min(1, Math.max(0, (d - a[5]) / (b[5] - a[5] || 1))), at = [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
+    const t = Math.min(1, Math.max(0, now - from - 700) / ms) * total;
+    while (i < points.length - 1 && points[i][2] < t) i++;
+    const a = points[i - 1], b = points[i], k = Math.min(1, Math.max(0, (t - a[2]) / (b[2] - a[2] || 1))), at = [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
     mk.setLngLat(at);
-    if (now - last > 60) { last = now; map.getSource('trail').setData(fc([...lines(points.slice(0, i)), [a.slice(0, 2), at]].filter((l) => l.length > 1).map((l) => line(l)))); onStep(d, b[3]); }
+    if (now - last > 60) { last = now; map.getSource('trail').setData(fc([...lines(points.slice(0, i)), [a.slice(0, 2), at]].filter((l) => l.length > 1).map((l) => line(l)))); onStep(a[5] + (b[5] - a[5]) * k, b[3]); }
     if (!calm && now - from > 700) map.jumpTo({ center: at, bearing: map.getBearing() + .05 });
-    if (d >= total) return end();
+    if (t >= total) return end();
     raf = requestAnimationFrame(step);
   };
   raf = requestAnimationFrame(step);
