@@ -20,7 +20,7 @@ async function call(body, pass = key) {
   if (r.ok) return r.json();
   const e = new Error(r.status === 404 || r.status === 405 ? 'old' : 'server'); try { e.message = (await r.json()).error || e.message; } catch { /* not our server code */ } throw e;
 }
-async function each(list, fn) { const q = [...list]; await Promise.all(Array.from({ length: 4 }, async () => { while (q.length) await fn(q.shift()); })); }
+async function each(list, fn) { const q = [...list]; await Promise.all(Array.from({ length: 6 }, async () => { while (q.length) await fn(q.shift()); })); }
 
 export async function loadSync() { const s = await db.get('kv', 'sync'); key = s?.key || ''; sync.on = !!key; sync.at = s?.at || 0; }
 export async function turnOn(pass) { await call({ op: 'index' }, pass); key = pass; sync.on = true; sync.error = ''; await db.put('kv', { id: 'sync', key, at: 0 }); }

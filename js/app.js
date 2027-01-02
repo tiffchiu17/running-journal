@@ -239,14 +239,20 @@ async function syncing() {
 // Never while running or writing, so nothing changes under your fingers.
 let soon, lastSync = 0;
 async function auto(force) {
-  clearTimeout(soon); if (!sync.on || /^#(go|write|past|new)/.test(location.hash) || (!force && Date.now() - lastSync < 60000)) return;
+  clearTimeout(soon); if (!sync.on || /^#(go|write|past|new)/.test(location.hash) || (!force && Date.now() - lastSync < 8000)) return;
   lastSync = Date.now(); const got = await syncNow(), h = location.hash.slice(1) || 'home';
   if (force === true && sync.error) toast(why());
   if (got.length && !document.querySelector('dialog') && (['home', 'diary', 'gallery', 'heatmap'].includes(h) || got.includes('runs/' + h.slice(4)))) show();
 }
-addEventListener('saved', () => { lastSync = 0; clearTimeout(soon); soon = setTimeout(auto, 4000); });
+addEventListener('saved', () => { lastSync = 0; clearTimeout(soon); soon = setTimeout(auto, 1000); });
 addEventListener('online', () => { lastSync = 0; auto(); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) auto(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { touched = Date.now(); auto(); } });
+// While you're using the app, look for changes from your other devices every 15 seconds. It rests after
+// 5 quiet minutes, so a forgotten tab doesn't use up Vercel's free monthly allowance.
+let touched = Date.now(); const REST = 3e5;
+const look = () => { if (!document.hidden && location.hash !== '#sync') auto(); };
+['pointerdown', 'pointermove', 'keydown', 'scroll'].forEach((e) => addEventListener(e, () => { const rested = Date.now() - touched > REST; touched = Date.now(); if (rested) look(); }, { passive: true }));
+setInterval(() => { if (Date.now() - touched < REST) look(); }, 15000);
 
 /* ---------- Diary, heatmap, gallery, gear, playlist ---------- */
 async function diary() {
